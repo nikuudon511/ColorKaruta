@@ -20,8 +20,10 @@ public sealed class WhiteMemoryGame : MonoBehaviour
     private const float ThinInterval = 0.35f;
     private const float NextRoundDelay = 0.85f;
     private const float CutInDuration = 0.85f;
-    private const float CpuClaimMinTime = 1.6f;
-    private const float CpuClaimMaxTime = 3.8f;
+    private const float CpuOpeningMinTime = 5.2f;
+    private const float CpuOpeningMaxTime = 6.8f;
+    private const float CpuFastMinTime = 2.6f;
+    private const float CpuFastMaxTime = 4.2f;
     private const int MinimumVisibleDecoys = 4;
     private const int MaxRoundScore = 320;
     private const int MinRoundScore = 70;
@@ -93,6 +95,8 @@ public sealed class WhiteMemoryGame : MonoBehaviour
     private float cutInTimer;
     private float transitionAlpha;
     private float messageTimer;
+    private float playerAverageClaimTime;
+    private int lastPointerClickFrame = -1;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Launch()
@@ -110,7 +114,9 @@ public sealed class WhiteMemoryGame : MonoBehaviour
     private void Start()
     {
         Application.runInBackground = true;
+#if !UNITY_WEBGL
         Screen.SetResolution(1280, 720, false);
+#endif
         QualitySettings.antiAliasing = 8;
         SetupWorldRendering();
         bestScore = PlayerPrefs.GetInt("FindThatWhiteBestScore", 0);
@@ -177,6 +183,12 @@ public sealed class WhiteMemoryGame : MonoBehaviour
         var frame = CreatePanel(background.transform, "Frame", new Color32(0, 0, 0, 0));
         Stretch(frame.rectTransform);
         frame.raycastTarget = false;
+
+        var inputCatcher = CreatePanel(frame.transform, "InputCatcher", new Color32(0, 0, 0, 0));
+        Stretch(inputCatcher.rectTransform);
+        inputCatcher.raycastTarget = true;
+        var pointerRelay = inputCatcher.gameObject.AddComponent<PointerClickRelay>();
+        pointerRelay.Owner = this;
 
         var header = CreatePanel(frame.transform, "Header", new Color32(38, 43, 55, 255));
         SetAnchors(header.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f));
@@ -346,6 +358,8 @@ public sealed class WhiteMemoryGame : MonoBehaviour
         messageText.text = "Take the target color before CPU does.";
         cutInText.gameObject.SetActive(false);
         messageTimer = 0f;
+        playerAverageClaimTime = 4.8f;
+        lastPointerClickFrame = -1;
         restartButton.gameObject.SetActive(false);
         SetTransitionAlpha(0f);
 
@@ -428,10 +442,7 @@ public sealed class WhiteMemoryGame : MonoBehaviour
         playerLockedOut = false;
         roundResolving = false;
         nextRoundTimer = 0f;
-        float pressure = Mathf.Clamp01((playerPoints + cpuPoints) / 8f);
-        cpuClaimTime = Random.Range(
-            Mathf.Lerp(CpuClaimMaxTime, CpuClaimMinTime + 0.2f, pressure),
-            CpuClaimMaxTime);
+        cpuClaimTime = CalculateCpuClaimTime();
 
         for (int i = 0; i < faces.Count; i++)
         {
@@ -467,6 +478,42 @@ public sealed class WhiteMemoryGame : MonoBehaviour
     private int GetRoundFaceCount()
     {
         return Mathf.Min(FaceCount, StartFaceCount + (playerPoints + cpuPoints) * FaceCountStep);
+    }
+
+    private float CalculateCpuClaimTime()
+    {
+        float totalCards = playerPoints + cpuPoints;
+        float progression = Mathf.Clamp01(totalCards / (WinPoints * 2f - 2f));
+        float learning = Mathf.Clamp01(foundCount * 0.16f + combo * 0.1f - mistakes * 0.18f);
+        float playerPace = Mathf.InverseLerp(5.8f, 2.2f, playerAverageClaimTime);
+        float challenge = Mathf.Clamp01(Mathf.Max(progression * 0.35f, learning * 0.65f + playerPace * 0.35f));
+
+        float minTime = Mathf.Lerp(CpuOpeningMinTime, CpuFastMinTime, challenge);
+        float maxTime = Mathf.Lerp(CpuOpeningMaxTime, CpuFastMaxTime, challenge);
+
+        int cpuLead = cpuPoints - playerPoints;
+        if (cpuLead > 0)
+        {
+            minTime += cpuLead * 0.65f;
+            maxTime += cpuLead * 0.9f;
+        }
+
+        int playerLead = playerPoints - cpuPoints;
+        if (playerLead > 1)
+        {
+            minTime -= (playerLead - 1) * 0.25f;
+            maxTime -= (playerLead - 1) * 0.35f;
+        }
+
+        if (foundCount == 0)
+        {
+            minTime = Mathf.Max(minTime, CpuOpeningMinTime);
+            maxTime = Mathf.Max(maxTime, CpuOpeningMaxTime - 0.2f);
+        }
+
+        minTime = Mathf.Clamp(minTime, 2.3f, 7.2f);
+        maxTime = Mathf.Clamp(maxTime, minTime + 0.35f, 7.8f);
+        return Random.Range(minTime, maxTime);
     }
 
     private void TickRoundTimer()
@@ -559,6 +606,7 @@ public sealed class WhiteMemoryGame : MonoBehaviour
 
         if (index == targetIndex)
         {
+            playerAverageClaimTime = Mathf.Lerp(playerAverageClaimTime, roundElapsed, foundCount == 0 ? 0.45f : 0.25f);
             float speedRate = Mathf.Clamp01(1f - (roundElapsed / RoundDuration));
             int gain = Mathf.RoundToInt(Mathf.Lerp(MinRoundScore, MaxRoundScore, speedRate)) + combo * 35;
             score += gain;
@@ -586,7 +634,7 @@ public sealed class WhiteMemoryGame : MonoBehaviour
             combo = 0;
             score = Mathf.Max(0, score - WrongPenalty);
             playerLockedOut = true;
-            cpuClaimTime = Mathf.Min(cpuClaimTime, roundElapsed + 0.9f);
+            cpuClaimTime = Mathf.Min(cpuClaimTime, roundElapsed + 1.6f);
             messageText.text = $"OTE-TSUKI! -{WrongPenalty}";
             messageTimer = 0.8f;
             ShowCutIn("OTE-TSUKI!", new Color32(238, 104, 96, 255));
@@ -616,7 +664,22 @@ public sealed class WhiteMemoryGame : MonoBehaviour
         }
 #endif
 
-        if (!clicked || screenPosition.y < BottomGameplayMargin || screenPosition.y > Screen.height - TopGameplayMargin)
+        if (clicked)
+        {
+            HandlePointerClick(screenPosition);
+        }
+    }
+
+    private void HandlePointerClick(Vector2 screenPosition)
+    {
+        if (lastPointerClickFrame == Time.frameCount)
+        {
+            return;
+        }
+
+        lastPointerClickFrame = Time.frameCount;
+
+        if (screenPosition.y < BottomGameplayMargin || screenPosition.y > Screen.height - TopGameplayMargin)
         {
             return;
         }
@@ -1080,6 +1143,16 @@ public sealed class WhiteMemoryGame : MonoBehaviour
 #endif
     }
 
+    private sealed class PointerClickRelay : MonoBehaviour, IPointerDownHandler
+    {
+        public WhiteMemoryGame Owner { private get; set; }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            Owner?.HandlePointerClick(eventData.position);
+        }
+    }
+
     private static Color32 Tint(Color32 color, float multiplier)
     {
         return new Color32(
@@ -1292,6 +1365,7 @@ public sealed class WhiteMemoryGame : MonoBehaviour
         public void RevealTarget()
         {
             graphic.FillColor = new Color32(255, 223, 96, 255);
+            flashTimer = 0.45f;
         }
 
         public void SetClickable(bool clickable)
