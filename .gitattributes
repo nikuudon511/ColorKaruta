@@ -169,3 +169,7 @@ Packages/packages-lock.json linguist-generated
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+
+# This game jam test build is small enough to keep in GitHub without requiring
+# Git LFS setup for reviewers who only want to download and play it.
+Releases/*.zip         -filter -diff -merge binary

@@ -105,3 +105,14 @@ InitTestScene*.unity*
 
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
+
+# Release archives are shareable, but expanded staging folders are local output.
+/[Rr]eleases/*/
+!/[Rr]eleases/*.zip
+
+# Imported during UI experiments; keep out until TextMesh Pro is intentionally used.
+/[Aa]ssets/TextMesh Pro.meta
+/[Aa]ssets/TextMesh Pro/
+
+# Local planning, research, and career notes. Publish selected excerpts manually.
+/Docs/
