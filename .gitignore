@@ -116,3 +116,7 @@ InitTestScene*.unity*
 
 # Local planning, research, and career notes. Publish selected excerpts manually.
 /Docs/
+
+# Local WebGL build/publish worktrees.
+/_WebGLBuildProject/
+/_gh_pages/

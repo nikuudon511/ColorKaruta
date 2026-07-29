@@ -2,6 +2,10 @@
 
 Unity1Week お題「しろ」向けに制作中の、微妙な色差を見分けてCPUより早く取る色かるたゲームです。
 
+## Play
+
+- [Play in browser](https://nikuudon511.github.io/ColorKaruta/)
+
 ## Download
 
 Windows test build:
